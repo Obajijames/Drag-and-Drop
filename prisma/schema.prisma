@@ -1,0 +1,290 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                        String         @id @default(cuid())
+  email                     String         @unique
+  passwordHash              String?
+  name                      String?
+  plan                      PlanType       @default(FREE)
+  creditBalance             Int            @default(0)
+  createdAt                 DateTime       @default(now())
+  updatedAt                 DateTime       @updatedAt
+  emailVerified             DateTime?
+  emailVerificationCodeHash String?
+  emailVerificationExpires  DateTime?
+  emailVerificationAttempts Int            @default(0)
+  emailVerificationSentAt   DateTime?
+  books                     Book[]
+  jobs                      Job[]
+  passwordResets            PasswordReset?
+  emailVerification         EmailVerification?
+  subscription              Subscription?
+  transactions              Transaction[]
+}
+
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  codeHash  String
+  expires   DateTime
+  attempts  Int      @default(0)
+  consumed  Boolean  @default(false)
+  sentAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// A pending email-verification code. It exists only while a code is live: it
+// is created on signup/resend, replaced on resend after the cooldown, and
+// deleted when the code is used or expires, so the table never holds stale
+// codes (R26).
+model EmailVerification {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  codeHash  String
+  expires   DateTime
+  attempts  Int      @default(0)
+  sentAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  userId           String             @unique
+  status           SubscriptionStatus @default(ACTIVE)
+  currentPeriodEnd DateTime
+  // Flutterwave payment-plan id that recharges this subscription, and the
+  // reusable card token when the provider returns one. Both are provider ids
+  // used to match renewal webhooks back to the subscription.
+  providerRef              String?
+  providerPaymentMethodId  String?
+  // Drives renewal math: the plan's recharge interval.
+  billingInterval BillingInterval @default(MONTHLY)
+  // Free-text reason recorded when the user cancels (R33: plan changes are
+  // recorded against the account). Cleared when the user resubscribes.
+  cancellationReason String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Book {
+  id        String        @id @default(cuid())
+  userId    String
+  title     String
+  status    BookStatus    @default(DRAFT)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapters  Chapter[]
+  jobs      Job[]
+  sections  Section[]
+  images    SourceImage[]
+
+  @@index([userId])
+}
+
+model SourceImage {
+  id           String      @id @default(cuid())
+  bookId       String
+  storageKey   String
+  format       String
+  // Client-supplied idempotency key: a retried upload with the same uploadId
+  // yields one object and one row, never a duplicate charge (uploads-and-storage.md rule 9).
+  uploadId     String?     @unique
+  qualityScore Float?
+  status       ImageStatus @default(UPLOADED)
+  imageOrder   Int?
+  createdAt    DateTime    @default(now())
+  diagrams     Diagram[]
+  sections     Section[]
+  book         Book        @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([bookId])
+}
+
+model Chapter {
+  id        String    @id @default(cuid())
+  bookId    String
+  title     String
+  order     Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  book      Book      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  sections  Section[]
+
+  @@index([bookId])
+}
+
+model Section {
+  id            String              @id @default(cuid())
+  bookId        String
+  chapterId     String?
+  sourceImageId String
+  order         Int
+  originalText  String
+  editedText    String?
+  confidence    SectionConfidence   @default(HIGH)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  diagrams      Diagram[]
+  book          Book                @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter       Chapter?            @relation(fields: [chapterId], references: [id])
+  sourceImage   SourceImage         @relation(fields: [sourceImageId], references: [id], onDelete: Cascade)
+  flags         TranscriptionFlag[]
+
+  @@index([bookId])
+  @@index([chapterId])
+}
+
+model TranscriptionFlag {
+  id          String   @id @default(cuid())
+  sectionId   String
+  startOffset Int
+  endOffset   Int
+  type        FlagType
+  suggestion  String?
+  resolved    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  section     Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId])
+}
+
+model Diagram {
+  id            String      @id @default(cuid())
+  sourceImageId String
+  sectionId     String?
+  storageKey    String
+  caption       String?
+  order         Int?
+  createdAt     DateTime    @default(now())
+  section       Section?    @relation(fields: [sectionId], references: [id])
+  sourceImage   SourceImage @relation(fields: [sourceImageId], references: [id], onDelete: Cascade)
+
+  @@index([sourceImageId])
+  @@index([sectionId])
+}
+
+model Job {
+  id            String    @id @default(cuid())
+  userId        String
+  bookId        String
+  sourceImageId String?
+  type          JobType
+  status        JobStatus @default(QUEUED)
+  attempts      Int       @default(0)
+  error         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  book          Book      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([bookId])
+  @@index([userId])
+  @@index([status])
+  @@index([sourceImageId])
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  userId      String
+  type        TransactionType
+  amountMinor Int?
+  currency    String          @default("NGN")
+  credits     Int?
+  reference   String?
+  createdAt   DateTime        @default(now())
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum BookStatus {
+  DRAFT
+  PROCESSING
+  READY
+  ARCHIVED
+}
+
+enum ImageStatus {
+  UPLOADED
+  QUALITY_FAILED
+  ACCEPTED
+  TRANSCRIBED
+  FAILED
+}
+
+enum SectionConfidence {
+  HIGH
+  LOW
+  GAP
+}
+
+enum FlagType {
+  LOW
+  GAP
+}
+
+enum JobType {
+  TRANSCRIBE
+  STRUCTURE
+  EXPORT
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  PARTIAL
+}
+
+enum PlanType {
+  FREE
+  PRO
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  // A checkout was started but the initial charge is not yet confirmed. Only a
+  // verified webhook promotes it to ACTIVE (money-and-billing.md rule 11).
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum TransactionType {
+  SUBSCRIPTION_CHARGE
+  CREDIT_PURCHASE
+  CREDIT_SPEND
+}
+
+model PaymentLog {
+  id          String   @id @default(cuid())
+  provider    String   // e.g., "FLUTTERWAVE"
+  reference   String?  // e.g., txRef
+  status      String   // e.g., "successful", "failed"
+  amountMinor Int?
+  currency    String?
+  rawPayload  Json     // Full webhook or callback payload
+  createdAt   DateTime @default(now())
+
+  @@index([reference])
+}

@@ -1,3 +1,4 @@
+@import "../variables.css";
 @import "tailwindcss";
 
 :root {
@@ -22,5 +23,42 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Numeric displays use Host Grotesk (design token: --typography-number-fontfamily),
+   while the rest of the UI keeps the default sans font. */
+.font-numbers {
+  font-family: var(--font-host-grotesk), var(--typography-number-fontfamily), sans-serif;
+}
+
+/* Every clickable control in the logged-in app area shows a hand cursor.
+   Text-entry fields keep the I-beam so typing affordance stays clear. */
+.app-shell button,
+.app-shell [role="button"],
+.app-shell a,
+.app-shell [role="menuitem"],
+.app-shell summary,
+.app-shell select,
+.app-shell label[for],
+.app-shell input[type="checkbox"],
+.app-shell input[type="radio"],
+.app-shell input[type="range"],
+.app-shell input[type="submit"],
+.app-shell input[type="reset"] {
+  cursor: pointer;
+}
+
+/* Right-side drawers slide in from the edge of the viewport. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.drawer-panel {
+  animation: drawer-in 0.25s ease-out;
 }
